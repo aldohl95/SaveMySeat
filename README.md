@@ -11,7 +11,9 @@ Built in Spring Boot 4 with Postgres 16 and Java 25, with a React + TypeScript f
 
 > The backend runs on Render's free tier and sleeps when idle, so the first request after a quiet period can take 30-60 seconds while it wakes up.
 
-<!-- TODO: add a screenshot or GIF of browse -> hold -> pay -> My Orders -->
+| Holding tickets on a tier | My Orders |
+|---|---|
+| ![Holding tickets on an event tier](docs/screenshots/04-event-hold.png) | ![My Orders page](docs/screenshots/05-my-orders.png) |
 
 [![CI](https://github.com/aldohl95/SaveMySeat/actions/workflows/ci.yml/badge.svg)](https://github.com/aldohl95/SaveMySeat/actions/workflows/ci.yml)
 
@@ -164,7 +166,7 @@ Login is bounded by BCrypt at work factor 10 (deliberately slow, security-critic
 ## Observability
 
 - **Structured logs** in JSON via Logback + logstash-logback-encoder. Every log line inside an authenticated request carries a `userId` field via MDC, making per-session log correlation queryable in log aggregators.
-- **Metrics** at `/actuator/prometheus` — HTTP request stats per URI, JVM stats, HikariCP connection pool stats, Spring Data repository invocation timings, scheduled task execution stats. Custom domain counters: `holds_created_total`, `orders_paid_total`, `refresh_tokens_reused_total` (a security metric — spikes indicate credential theft attempts).
+- **Metrics** at `/actuator/prometheus` — HTTP request stats per URI, JVM stats, HikariCP connection pool stats, Spring Data repository invocation timings, scheduled task execution stats. Custom domain counters: `holds_created_total`, `holds_expired_total`, `holds_failed_insufficient_capacity_total` (a hold rejected because the tier was full), `order_created_total`.
 - **API docs** at `/swagger-ui.html` for interactive endpoint exploration.
 - **Health check** at `/actuator/health`.
 
