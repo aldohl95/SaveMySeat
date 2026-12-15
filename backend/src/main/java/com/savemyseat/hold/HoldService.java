@@ -1,6 +1,7 @@
 package com.savemyseat.hold;
 
 import com.savemyseat.auth.CurrentUserProvider;
+import com.savemyseat.exception.ResourceErrors;
 import com.savemyseat.hold.dto.CreateHoldRequest;
 import com.savemyseat.hold.dto.HoldResponse;
 import com.savemyseat.tickettier.TicketTier;
@@ -8,7 +9,6 @@ import com.savemyseat.tickettier.TicketTierRepository;
 import com.savemyseat.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,7 +37,7 @@ public class HoldService {
             User user = currentUserProvider.getCurrentUser();
 
             TicketTier tier =
-                    ticketTierRepository.findByIdWithLock(dto.tierId()).orElseThrow(() -> new EntityNotFoundException("Tier not found: " + dto.tierId()));
+                    ticketTierRepository.findByIdWithLock(dto.tierId()).orElseThrow(() -> ResourceErrors.notFound("Ticket tier", dto.tierId()));
             int available =
                     tier.getCapacity() - tier.getSold() - tier.getReserved();
             if (dto.quantity() > available) {
@@ -62,11 +62,10 @@ public class HoldService {
         Timer.Sample sample = Timer.start(registry);
         try {
             Hold hold =
-                    holdRepository.findById(holdId).orElseThrow(() -> new EntityNotFoundException(
-                            "hold not found: " + holdId));
+                    holdRepository.findByIdWithLock(holdId).orElseThrow(() -> ResourceErrors.notFound("Hold", holdId));
             User user = currentUserProvider.getCurrentUser();
             if (!Objects.equals(user.getId(), hold.getUser().getId())) {
-                throw new EntityNotFoundException("Hold not found: " + hold.getId());
+                throw ResourceErrors.notOwned("Hold", holdId, user.getId());
             }
 
             if (hold.getStatus() != HoldStatus.ACTIVE) {
@@ -75,7 +74,7 @@ public class HoldService {
             }
 
             TicketTier tier =
-                    ticketTierRepository.findByIdWithLock(hold.getTicketTier().getId()).orElseThrow(() -> new EntityNotFoundException("Tier not found: " + hold.getTicketTier().getId()));
+                    ticketTierRepository.findByIdWithLock(hold.getTicketTier().getId()).orElseThrow(() -> ResourceErrors.notFound("Ticket tier", hold.getTicketTier().getId()));
             tier.setReserved(tier.getReserved() - hold.getQuantity());
             hold.setStatus(HoldStatus.RELEASED);
 
@@ -89,12 +88,12 @@ public class HoldService {
 
     public HoldResponse getHoldById(Long holdId){
         Hold hold =
-                holdRepository.findById(holdId).orElseThrow(() -> new EntityNotFoundException("Hold not found: " + holdId));
+                holdRepository.findById(holdId).orElseThrow(() -> ResourceErrors.notFound("Hold", holdId));
 
         User currentUser = currentUserProvider.getCurrentUser();
 
         if(!Objects.equals(currentUser.getId(), hold.getUser().getId())){
-            throw new EntityNotFoundException("Hold not found: " + holdId);
+            throw ResourceErrors.notOwned("Hold", holdId, currentUser.getId());
         }
 
         return toResponse(hold);
@@ -105,7 +104,7 @@ public class HoldService {
     @Transactional
     public HoldResponse convertHold (Long holdId){
         Hold hold =
-                holdRepository.findById(holdId).orElseThrow(() -> new EntityNotFoundException("Hold not found: " + holdId));
+                holdRepository.findByIdWithLock(holdId).orElseThrow(() -> ResourceErrors.notFound("Hold", holdId));
         if(hold.getStatus() != HoldStatus.ACTIVE){
             throw new IllegalStateException("Hold cannot not be converted " +
                     "from status: " + hold.getStatus());
@@ -116,7 +115,7 @@ public class HoldService {
         }
 
         TicketTier tier =
-                ticketTierRepository.findByIdWithLock(hold.getTicketTier().getId()).orElseThrow(() -> new EntityNotFoundException("Tier not found: " + hold.getTicketTier().getId()));
+                ticketTierRepository.findByIdWithLock(hold.getTicketTier().getId()).orElseThrow(() -> ResourceErrors.notFound("Ticket tier", hold.getTicketTier().getId()));
         tier.setReserved(tier.getReserved() - hold.getQuantity());
         tier.setSold(tier.getSold() + hold.getQuantity());
         hold.setStatus(HoldStatus.CONVERTED);
