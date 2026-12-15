@@ -1,6 +1,7 @@
 package com.savemyseat.order;
 
 import com.savemyseat.auth.CurrentUserProvider;
+import com.savemyseat.exception.ResourceErrors;
 import com.savemyseat.hold.Hold;
 import com.savemyseat.hold.HoldRepository;
 import com.savemyseat.hold.HoldService;
@@ -10,7 +11,6 @@ import com.savemyseat.order.dto.OrderResponse;
 import com.savemyseat.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,11 +38,11 @@ public class OrderService {
         Timer.Sample sample = Timer.start(registry);
         try {
             Hold hold =
-                    holdRepository.findById(dto.holdId()).orElseThrow(() -> new EntityNotFoundException("Hold not found: " + dto.holdId()));
+                    holdRepository.findById(dto.holdId()).orElseThrow(() -> ResourceErrors.notFound("Hold", dto.holdId()));
             User currentUser = currentUserProvider.getCurrentUser();
 
             if (!Objects.equals(hold.getUser().getId(), currentUser.getId())) {
-                throw new EntityNotFoundException("Hold not Found: " + hold.getId());
+                throw ResourceErrors.notOwned("Hold", dto.holdId(), currentUser.getId());
             }
 
             if (hold.getStatus() != HoldStatus.ACTIVE) {
@@ -83,11 +83,11 @@ public class OrderService {
 
     public OrderResponse getOrderById(Long orderId){
         Order order =
-                orderRepository.findById(orderId).orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+                orderRepository.findById(orderId).orElseThrow(() -> ResourceErrors.notFound("Order", orderId));
         User currentUser = currentUserProvider.getCurrentUser();
 
         if(!Objects.equals(order.getUser().getId(), currentUser.getId())){
-            throw new EntityNotFoundException("Order not found: " + orderId);
+            throw ResourceErrors.notOwned("Order", orderId, currentUser.getId());
         }
 
         return toResponse(order);
@@ -99,11 +99,11 @@ public class OrderService {
         Timer.Sample sample = Timer.start(registry);
         try {
             Order order =
-                    orderRepository.findById(orderId).orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+                    orderRepository.findByIdWithLock(orderId).orElseThrow(() -> ResourceErrors.notFound("Order", orderId));
             User currentUser = currentUserProvider.getCurrentUser();
 
             if (!Objects.equals(order.getUser().getId(), currentUser.getId())) {
-                throw new EntityNotFoundException("Order not found: " + orderId);
+                throw ResourceErrors.notOwned("Order", orderId, currentUser.getId());
             }
 
             if (order.getStatus() != OrderStatus.PENDING) {
@@ -114,7 +114,7 @@ public class OrderService {
             order.setStatus(OrderStatus.PAID);
             order.setStripeSessionId(stripeSessionId);
             holdService.convertHold(order.getHold().getId());
-            registry.counter("orders.completed");
+            registry.counter("orders.completed").increment();
             return toResponse(orderRepository.saveAndFlush(order));
         }finally {
             sample.stop(registry.timer("order.checkout.time"));
@@ -124,10 +124,10 @@ public class OrderService {
     @Transactional
     public OrderResponse cancelOrder(Long orderId){
         Order order =
-                orderRepository.findById(orderId).orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+                orderRepository.findByIdWithLock(orderId).orElseThrow(() -> ResourceErrors.notFound("Order", orderId));
         User currentUser = currentUserProvider.getCurrentUser();
         if(!Objects.equals(order.getUser().getId(), currentUser.getId())){
-            throw new EntityNotFoundException("Order not found: " + orderId);
+            throw ResourceErrors.notOwned("Order", orderId, currentUser.getId());
         }
         if(order.getStatus() != OrderStatus.PENDING){
             throw new IllegalStateException("Order cannot be cancelled with " +
@@ -144,11 +144,11 @@ public class OrderService {
     @Transactional
     public OrderResponse refundOrder(Long orderId){
         Order order =
-                orderRepository.findById(orderId).orElseThrow(() -> new EntityNotFoundException("Order not found: " + orderId));
+                orderRepository.findById(orderId).orElseThrow(() -> ResourceErrors.notFound("Order", orderId));
         User currentUser = currentUserProvider.getCurrentUser();
 
         if(!Objects.equals(order.getUser().getId(), currentUser.getId())){
-            throw new EntityNotFoundException("Order not found: " + orderId);
+            throw ResourceErrors.notOwned("Order", orderId, currentUser.getId());
         }
 
         if(order.getStatus() != OrderStatus.PAID){

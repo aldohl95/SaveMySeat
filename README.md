@@ -128,7 +128,7 @@ Key endpoints:
 | POST | `/api/auth/refresh` | Rotate refresh token, receive new pair |
 | GET | `/api/venues` | List venues (public) |
 | POST | `/api/venues` | Create venue (organizer only, owned by creator) |
-| GET | `/api/events` | List events (public) |
+| GET | `/api/events` | List events (public; drafts visible only to their organizer) |
 | POST | `/api/events` | Create event (organizer only, at owned venue) |
 | GET | `/api/tickettiers/{id}` | Get tier details (public) |
 | GET | `/api/orders` | List the current user's orders (paginated, newest first) |
@@ -166,7 +166,7 @@ Login is bounded by BCrypt at work factor 10 (deliberately slow, security-critic
 ## Observability
 
 - **Structured logs** in JSON via Logback + logstash-logback-encoder. Every log line inside an authenticated request carries a `userId` field via MDC, making per-session log correlation queryable in log aggregators.
-- **Metrics** at `/actuator/prometheus` — HTTP request stats per URI, JVM stats, HikariCP connection pool stats, Spring Data repository invocation timings, scheduled task execution stats. Custom domain counters: `holds_created_total`, `holds_expired_total`, `holds_failed_insufficient_capacity_total` (a hold rejected because the tier was full), `order_created_total`.
+- **Metrics** at `/actuator/prometheus` — HTTP request stats per URI, JVM stats, HikariCP connection pool stats, Spring Data repository invocation timings, scheduled task execution stats. Custom domain counters: `holds_created_total`, `holds_expired_total`, `holds_failed_insufficient_capacity_total` (a hold rejected because the tier was full), `order_created_total`, `events_created_total`, `orders_completed_total`.
 - **API docs** at `/swagger-ui.html` for interactive endpoint exploration.
 - **Health check** at `/actuator/health`.
 

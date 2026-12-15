@@ -96,8 +96,8 @@ public class EventRepositoryTest {
                 "find some singles",OffsetDateTime.now(ZoneOffset.UTC),
                 OffsetDateTime.now(ZoneOffset.UTC).plusHours(2),
                 EventStatus.DRAFT ));
-        Page<Event> found = eventRepository.findByVenueId(venue.getId(),
-                Pageable.unpaged());
+        Page<Event> found = eventRepository.findVisible(venue.getId(), null,
+                organizer.getId(), Pageable.unpaged());
 
         assertThat(found).hasSize(2);
 
@@ -123,8 +123,8 @@ public class EventRepositoryTest {
                 OffsetDateTime.now(ZoneOffset.UTC).plusHours(2),
                 EventStatus.PUBLISHED));
 
-        Page<Event> drafts = eventRepository.findByStatus(EventStatus.DRAFT,
-                Pageable.unpaged());
+        Page<Event> drafts = eventRepository.findVisible(null, EventStatus.DRAFT,
+                organizer.getId(), Pageable.unpaged());
 
         assertThat(drafts).extracting(Event::getId).contains(draftEvent.getId());
         assertThat(drafts).extracting(Event::getId).doesNotContain(publishedEvent.getId());

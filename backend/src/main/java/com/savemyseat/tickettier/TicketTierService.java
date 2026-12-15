@@ -3,12 +3,12 @@ package com.savemyseat.tickettier;
 import com.savemyseat.auth.CurrentUserProvider;
 import com.savemyseat.event.Event;
 import com.savemyseat.event.EventRepository;
+import com.savemyseat.exception.ResourceErrors;
 import com.savemyseat.tickettier.dto.CreateTicketTierRequest;
 import com.savemyseat.tickettier.dto.TicketTierResponse;
 import com.savemyseat.tickettier.dto.UpdateTicketTierRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -34,11 +34,11 @@ public class TicketTierService {
         Timer.Sample sample = Timer.start(registry);
         try {
             Event event =
-                    eventRepository.findById(dto.eventId()).orElseThrow(() -> new EntityNotFoundException("Event not found: " + dto.eventId()));
+                    eventRepository.findById(dto.eventId()).orElseThrow(() -> ResourceErrors.notFound("Event", dto.eventId()));
 
-            if (!Objects.equals(event.getVenue().getOrganizer().getId(),
-                    currentUserProvider.getCurrentUser().getId())) {
-                throw new EntityNotFoundException("Event not found: " + dto.eventId());
+            Long currentUserId = currentUserProvider.getCurrentUser().getId();
+            if (!Objects.equals(event.getVenue().getOrganizer().getId(), currentUserId)) {
+                throw ResourceErrors.notOwned("Event", dto.eventId(), currentUserId);
             }
 
             TicketTier ticketTier = new TicketTier(
@@ -55,11 +55,25 @@ public class TicketTierService {
     }
 
     public TicketTierResponse getTicketTierById(Long ticketTierId){
-        return ticketTierRepository.findById(ticketTierId).map(this::toResponse).orElseThrow(() -> new EntityNotFoundException("Ticket Tier not found: " + ticketTierId));
+        return ticketTierRepository.findById(ticketTierId)
+                .filter(tier -> tier.getEvent().isVisibleTo(currentUserId()))
+                .map(this::toResponse)
+                .orElseThrow(() -> ResourceErrors.notFound("Ticket tier", ticketTierId));
     }
 
     public Page<TicketTierResponse> listTicketTiers(Long eventId, Pageable pageable) {
+        // Same empty page an unknown event gives, so drafts are not revealed.
+        boolean visible = eventRepository.findById(eventId)
+                .filter(event -> event.isVisibleTo(currentUserId()))
+                .isPresent();
+        if (!visible) {
+            return Page.empty(pageable);
+        }
         return ticketTierRepository.findByEventId(eventId, pageable).map(this::toResponse);
+    }
+
+    private Long currentUserId(){
+        return currentUserProvider.findCurrentUserId().orElse(null);
     }
 
     @Transactional
@@ -90,13 +104,12 @@ public class TicketTierService {
 
     private TicketTier requireOwnedTicketTier(Long ticketTierId){
         TicketTier ticketTier = ticketTierRepository.findById(ticketTierId)
-                .orElseThrow(() -> new EntityNotFoundException("Ticket Tier " +
-                        "not found: " + ticketTierId));
+                .orElseThrow(() -> ResourceErrors.notFound("Ticket tier", ticketTierId));
         Long ownerId = ticketTier.getEvent().getVenue().getOrganizer().getId();
         Long currentUserId = currentUserProvider.getCurrentUser().getId();
 
         if(!Objects.equals(ownerId,currentUserId)){
-            throw new EntityNotFoundException("TicketTier not found: " + ticketTierId);
+            throw ResourceErrors.notOwned("Ticket tier", ticketTierId, currentUserId);
         }
 
         return ticketTier;

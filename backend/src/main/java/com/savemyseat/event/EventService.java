@@ -5,11 +5,11 @@ import com.savemyseat.auth.CurrentUserProvider;
 import com.savemyseat.event.dto.CreateEventRequest;
 import com.savemyseat.event.dto.EventResponse;
 import com.savemyseat.event.dto.UpdateEventRequest;
+import com.savemyseat.exception.ResourceErrors;
 import com.savemyseat.venue.Venue;
 import com.savemyseat.venue.VenueRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -34,11 +34,11 @@ public class EventService {
         Timer.Sample sample = Timer.start(registry);
         try {
             Venue venue =
-                    venueRepository.findById(dto.venueId()).orElseThrow(() -> new EntityNotFoundException("Venue not found: " + dto.venueId()));
+                    venueRepository.findById(dto.venueId()).orElseThrow(() -> ResourceErrors.notFound("Venue", dto.venueId()));
 
-            if (!Objects.equals(venue.getOrganizer().getId(),
-                    currentUserProvider.getCurrentUser().getId())) {
-                throw new EntityNotFoundException("Venue not found: " + dto.venueId());
+            Long currentUserId = currentUserProvider.getCurrentUser().getId();
+            if (!Objects.equals(venue.getOrganizer().getId(), currentUserId)) {
+                throw ResourceErrors.notOwned("Venue", dto.venueId(), currentUserId);
             }
 
             Event event = new Event(
@@ -49,7 +49,7 @@ public class EventService {
                     dto.endsAt(),
                     EventStatus.DRAFT
             );
-            registry.counter("events.created");
+            registry.counter("events.created").increment();
             return toResponse(eventRepository.save(event));
         }finally{
             sample.stop(registry.timer("event.creation.time"));
@@ -59,22 +59,19 @@ public class EventService {
     public Page<EventResponse> listEvents(Long venueId,
                                           EventStatus status,
                                           Pageable pageable){
-        Page<Event> events;
-        if(venueId != null && status != null){
-            events = eventRepository.findByVenueIdAndStatus(venueId, status,
-                    pageable);
-        }else if(venueId != null){
-            events = eventRepository.findByVenueId(venueId, pageable);
-        }else if (status != null){
-            events = eventRepository.findByStatus(status, pageable);
-        }else{
-            events = eventRepository.findAll(pageable);
-        }
-        return events.map(this::toResponse);
+        return eventRepository.findVisible(venueId, status, currentUserId(), pageable)
+                .map(this::toResponse);
     }
 
     public EventResponse getEventById(Long eventId){
-        return eventRepository.findById(eventId).map(this::toResponse).orElseThrow(() -> new EntityNotFoundException("Event Not found: " + eventId));
+        return eventRepository.findById(eventId)
+                .filter(event -> event.isVisibleTo(currentUserId()))
+                .map(this::toResponse)
+                .orElseThrow(() -> ResourceErrors.notFound("Event", eventId));
+    }
+
+    private Long currentUserId(){
+        return currentUserProvider.findCurrentUserId().orElse(null);
     }
 
     @Transactional
@@ -105,13 +102,13 @@ public class EventService {
 
     private Event requireOwnedEvent(Long eventId){
         Event event =
-                eventRepository.findById(eventId).orElseThrow(() -> new EntityNotFoundException("Event not found: " + eventId));
+                eventRepository.findById(eventId).orElseThrow(() -> ResourceErrors.notFound("Event", eventId));
 
         Long ownerId = event.getVenue().getOrganizer().getId();
         Long currentUserId = currentUserProvider.getCurrentUser().getId();
 
         if(!Objects.equals(ownerId, currentUserId)){
-            throw new EntityNotFoundException("Event not found: " + eventId);
+            throw ResourceErrors.notOwned("Event", eventId, currentUserId);
         }
 
         return event;

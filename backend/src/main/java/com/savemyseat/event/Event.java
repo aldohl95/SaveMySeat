@@ -66,6 +66,11 @@ public class Event {
         this.status = status;
     }
 
+    /** Drafts are visible only to the venue's organizer; {@code userId} is null when anonymous. */
+    public boolean isVisibleTo(Long userId) {
+        return status != EventStatus.DRAFT || venue.getOrganizer().getId().equals(userId);
+    }
+
     @Override
     public boolean equals(Object o){
         if(this == o) return true;

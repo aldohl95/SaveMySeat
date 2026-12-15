@@ -2,6 +2,7 @@ package com.savemyseat.venue;
 
 import com.savemyseat.auth.CurrentUserProvider;
 import com.savemyseat.auth.exception.InvalidCredentialsException;
+import com.savemyseat.exception.ResourceErrors;
 import com.savemyseat.user.User;
 import com.savemyseat.user.UserRepository;
 import com.savemyseat.venue.dto.CreateVenueRequest;
@@ -9,7 +10,6 @@ import com.savemyseat.venue.dto.UpdateVenueRequest;
 import com.savemyseat.venue.dto.VenueResponse;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -59,8 +59,7 @@ public class VenueService {
     }
 
     public VenueResponse getVenueById(Long venueId){
-        return venueRepository.findById(venueId).map(this::toResponse).orElseThrow(()
-                -> new EntityNotFoundException("Venue not found: " + venueId));
+        return venueRepository.findById(venueId).map(this::toResponse).orElseThrow(() -> ResourceErrors.notFound("Venue", venueId));
 
     }
 
@@ -88,10 +87,10 @@ public class VenueService {
 
     private Venue requireOwnedVenue(Long venueId){
         Venue venue =
-                venueRepository.findById(venueId).orElseThrow(() -> new EntityNotFoundException("Venue not found: " + venueId));
-        if(!Objects.equals(venue.getOrganizer().getId(),
-                currentUserProvider.getCurrentUser().getId())){
-            throw new EntityNotFoundException("Venue not found: " + venueId);
+                venueRepository.findById(venueId).orElseThrow(() -> ResourceErrors.notFound("Venue", venueId));
+        Long currentUserId = currentUserProvider.getCurrentUser().getId();
+        if(!Objects.equals(venue.getOrganizer().getId(), currentUserId)){
+            throw ResourceErrors.notOwned("Venue", venueId, currentUserId);
         }
 
         return venue;
