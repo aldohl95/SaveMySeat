@@ -8,11 +8,13 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -26,7 +28,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleNotFound(EntityNotFoundException ex){
         ProblemDetail body =
                 ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
-                        ex.getMessage());
+                        "Resource not found");
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
@@ -39,6 +41,22 @@ public class GlobalExceptionHandler {
                 ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                         "Request validation failed");
         body.setProperty("errors", fieldErrors);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    //400
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Request body is missing or malformed");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    //400
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Invalid value for parameter '" + ex.getName() + "'");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
@@ -55,16 +73,17 @@ public class GlobalExceptionHandler {
     //400
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> handleIllegal(IllegalArgumentException ex){
+        log.info("Rejected invalid request: {}", ex.getMessage());
         ProblemDetail body =
                 ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
-                        ex.getMessage());
+                        "The request is invalid");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
     //409
     @ExceptionHandler(EmailAlreadyExistsException.class)
     public ResponseEntity<ProblemDetail> handleEmailExists(EmailAlreadyExistsException ex) {
-        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "An account with this email already exists");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
      //401
@@ -72,7 +91,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleInvalidCredentials(InvalidCredentialsException ex){
             ProblemDetail body =
                     ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED,
-                            ex.getMessage());
+                            "Invalid credentials");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(body);
     }
 
@@ -99,14 +118,16 @@ public class GlobalExceptionHandler {
     //409
     @ExceptionHandler(InsufficientCapacityException.class)
     public ResponseEntity<ProblemDetail> handleInsufficientCapacity(InsufficientCapacityException ex) {
-        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Not enough tickets available");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     //409
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ProblemDetail> handleIllegalState(IllegalStateException ex) {
-        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        log.info("Rejected request in conflicting state: {}", ex.getMessage());
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The request conflicts with the current state of the resource");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
